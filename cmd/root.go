@@ -38,6 +38,7 @@ limitations under the License.
 //   - stop/down:  gracefully halt VMs.
 //   - tag:        list tags defined in a role.
 //   - task:       list tasks that would execute for a role.
+//   - test:       run a role's tests/<role>/*.sh scripts on all hosts.
 //   - upgrade:    update and prune Vagrant boxes.
 package cmd
 
@@ -62,6 +63,7 @@ import (
 	"github.com/dcjulian29/ansible-dev/cmd/stop"
 	"github.com/dcjulian29/ansible-dev/cmd/tag"
 	"github.com/dcjulian29/ansible-dev/cmd/task"
+	"github.com/dcjulian29/ansible-dev/cmd/test"
 	"github.com/dcjulian29/ansible-dev/cmd/upgrade"
 	"github.com/dcjulian29/go-toolbox/textformat"
 	"github.com/spf13/cobra"
@@ -135,5 +137,6 @@ func init() {
 	rootCmd.AddCommand(stop.NewCommand())
 	rootCmd.AddCommand(tag.NewCommand())
 	rootCmd.AddCommand(task.NewCommand())
+	rootCmd.AddCommand(test.NewCommand())
 	rootCmd.AddCommand(upgrade.NewCommand())
 }
