@@ -18,30 +18,29 @@ package vagrant
 
 import (
 	"fmt"
+	"net"
 	"strings"
+	"time"
 
 	"github.com/dcjulian29/go-toolbox/execute"
-	"github.com/dcjulian29/go-toolbox/network"
 	"github.com/dcjulian29/go-toolbox/textformat"
 )
 
-// Up starts a named Vagrant VM, discovers its IP address via
-// "vagrant ssh-config", updates hosts.ini with the discovered address,
-// and waits for the VM to become reachable from the host.
+// Up starts a named Vagrant VM, discovers its SSH address via
+// "vagrant ssh-config", updates hosts.ini with the discovered IP address,
+// and waits for the VM's SSH port to accept connections from the host.
 //
-// The retry loop attempts up to 20 pings. A progress dot is printed for
-// each failed attempt. If the VM responds within the limit, a green
+// The port is tried up to 20 times (see [waitForPort]), with a progress dot
+// for each failed attempt. If the VM answers within the limit, a green
 // "[Found]" status is printed; otherwise a red "[NotFound]" status is
 // printed and an error is returned.
 //
-// Parameters:
-//   - name: the Vagrant machine name as defined in the Vagrantfile and
-//     the [vagrant] section of hosts.ini.
-//   - addr: the expected IP address of the VM (e.g. "192.168.57.42").
+// name is the Vagrant machine name as defined in the Vagrantfile and the
+// [vagrant] section of hosts.ini.
 //
 // An error is returned if "vagrant up" fails, the IP cannot be
 // discovered via ssh-config, hosts.ini cannot be updated, or the VM
-// does not respond to pings within the retry limit.
+// does not accept SSH connections within the retry limit.
 func Up(name string) error {
 	fmt.Printf(textformat.Yellow("\nBringing '%s' online...\n\n"), name)
 
@@ -49,7 +48,7 @@ func Up(name string) error {
 		return err
 	}
 
-	addr, err := getSSHHost(name)
+	addr, port, err := getSSHAddress(name)
 	if err != nil {
 		return err
 	}
@@ -58,44 +57,55 @@ func Up(name string) error {
 		return fmt.Errorf("failed to update hosts.ini for %s: %w", name, err)
 	}
 
-	fmt.Printf(textformat.Yellow("\nSearching for '%s' at %s..."), name, addr)
+	address := net.JoinHostPort(addr, port)
 
-	found := false
-	count := 0
+	fmt.Printf(textformat.Yellow("\nSearching for '%s' at %s..."), name, address)
 
-	for !found {
-		found = network.Ping(addr)
-
-		if found {
-			fmt.Println(textformat.Green(" [Found]"))
-		} else {
-			if count < 20 {
-				fmt.Print(".")
-				count++
-			} else {
-				fmt.Println(textformat.Red(" [NotFound]"))
-				return fmt.Errorf("can't find the '%s' VM at %s", name, addr)
-			}
-		}
+	if !waitForPort(address, 20, time.Second) {
+		fmt.Println(textformat.Red(" [NotFound]"))
+		return fmt.Errorf("can't reach SSH on the '%s' VM at %s", name, address)
 	}
+
+	fmt.Println(textformat.Green(" [Found]"))
 
 	return nil
 }
 
-func getSSHHost(name string) (string, error) {
+func getSSHAddress(name string) (host, port string, err error) {
 	out, err := execute.ExternalProgramCapture("vagrant", "ssh-config", name)
 	if err != nil {
-		return "", fmt.Errorf("vagrant ssh-config %s: %w", name, err)
+		return "", "", fmt.Errorf("vagrant ssh-config %s: %w", name, err)
 	}
 
+	host, port = parseSSHConfig(out)
+	if host == "" {
+		return "", "", fmt.Errorf("HostName not found in ssh-config output for '%s'", name)
+	}
+
+	return host, port, nil
+}
+
+// parseSSHConfig returns the HostName and Port from "vagrant ssh-config"
+// output. The port is 22 unless the output names another, as VirtualBox's
+// forwarded port does; host is empty when there is no HostName.
+func parseSSHConfig(out string) (host, port string) {
+	port = "22"
+
 	for _, line := range strings.Split(out, "\n") {
-		line = strings.TrimSpace(line)
-		if strings.HasPrefix(line, "HostName ") {
-			return strings.TrimPrefix(line, "HostName "), nil
+		fields := strings.Fields(line)
+		if len(fields) != 2 {
+			continue
+		}
+
+		switch fields[0] {
+		case "HostName":
+			host = fields[1]
+		case "Port":
+			port = fields[1]
 		}
 	}
 
-	return "", fmt.Errorf("HostName not found in ssh-config output for '%s'", name)
+	return host, port
 }
 
 func updateHostsIni(name, addr string) error {
