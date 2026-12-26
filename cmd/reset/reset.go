@@ -73,7 +73,7 @@ func NewCommand() *cobra.Command {
 				return err
 			}
 
-			inventory, err := ansible.GetInventory()
+			inventory, err := ansible.GetInventory(ansible.GroupLinux)
 			if err != nil {
 				return err
 			}

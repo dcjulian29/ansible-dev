@@ -71,7 +71,7 @@ func NewCommand() *cobra.Command {
 		Aliases: []string{"up"},
 		Short:   "Starts and potentially provision the Ansible development vagrant environment",
 		RunE: func(_ *cobra.Command, _ []string) error {
-			inventory, err := ansible.GetInventory()
+			inventory, err := ansible.GetInventory(ansible.GroupLinux)
 			if err != nil {
 				return err
 			}

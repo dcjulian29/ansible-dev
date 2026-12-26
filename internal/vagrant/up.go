@@ -35,8 +35,8 @@ import (
 // "[Found]" status is printed; otherwise a red "[NotFound]" status is
 // printed and an error is returned.
 //
-// name is the Vagrant machine name as defined in the Vagrantfile and the
-// [vagrant] section of hosts.ini.
+// name is the Vagrant machine name as defined in the Vagrantfile and
+// hosts.ini.
 //
 // An error is returned if "vagrant up" fails, the IP cannot be
 // discovered via ssh-config, hosts.ini cannot be updated, or the VM

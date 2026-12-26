@@ -18,44 +18,33 @@ package vagrant
 
 import (
 	"fmt"
-	"strings"
 
+	"github.com/dcjulian29/ansible-dev/internal/ansible"
 	"github.com/dcjulian29/go-toolbox/execute"
 	"github.com/dcjulian29/go-toolbox/textformat"
-	"gopkg.in/ini.v1"
 )
 
-// Down gracefully stops every Vagrant VM listed in the [vagrant] section of
-// the local hosts.ini inventory file by running "vagrant halt <name>" for
-// each entry.
+// Down gracefully stops every Vagrant VM listed in the Linux and Windows
+// groups of the local hosts.ini inventory file (see [ansible.GetInventory])
+// by running "vagrant halt <name>" for each. A yellow status line is printed
+// to stdout before each VM is halted.
 //
-// Host names are extracted from the INI keys by taking the first
-// whitespace-delimited token (matching the convention used by
-// [ansible.GetInventory]). A yellow status line is printed to stdout before
-// each VM is halted.
-//
-// An error is returned if hosts.ini cannot be loaded, the [vagrant] section
-// is missing, or any individual "vagrant halt" invocation fails. Execution
-// stops at the first failure, leaving remaining VMs in their current state.
+// An error is returned if hosts.ini cannot be loaded, a group is missing, or
+// any individual "vagrant halt" invocation fails. Execution stops at the
+// first failure, leaving remaining VMs in their current state.
 func Down() error {
-	inv, err := ini.Load("hosts.ini")
-	if err != nil {
-		return err
-	}
-
-	section, err := inv.GetSection("vagrant")
-	if err != nil {
-		return err
-	}
-
-	for _, vm := range section.KeyStrings() {
-		name := strings.Split(vm, " ")[0]
-
-		fmt.Printf(textformat.Yellow("\nStopping '%s'...\n\n"), name)
-
-		err := execute.ExternalProgram("vagrant", "halt", name)
+	for _, group := range []string{ansible.GroupLinux, ansible.GroupWindows} {
+		inventory, err := ansible.GetInventory(group)
 		if err != nil {
 			return err
+		}
+
+		for _, host := range inventory {
+			fmt.Printf(textformat.Yellow("\nStopping '%s'...\n\n"), host.Name)
+
+			if err := execute.ExternalProgram("vagrant", "halt", host.Name); err != nil {
+				return err
+			}
 		}
 	}
 

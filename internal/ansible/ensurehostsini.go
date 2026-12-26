@@ -33,15 +33,31 @@ func EnsureHostsIni() error {
 		return nil
 	}
 
-	content := []byte(`[vagrant]
+	// Without ansible_shell_type, Ansible sends POSIX commands to PowerShell,
+	// the box's SSH shell. The rest of [all:vars] suits Windows as it is.
+	//
+	// The Windows VM is not named "windows": Ansible warns on every run when
+	// a host and a group share a name.
+	content := []byte(`[linux]
 debian ansible_host=0.0.0.0
 alma   ansible_host=0.0.0.0
+
+[windows]
+win2025 ansible_host=0.0.0.0
+
+[vagrant:children]
+linux
+windows
 
 [all:vars]
 ansible_user=vagrant
 ansible_ssh_common_args='-o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o CheckHostIP=no'
 ansible_port=22
 ansible_ssh_private_key_file=~/.ssh/insecure_private_key
+
+[windows:vars]
+ansible_connection=ssh
+ansible_shell_type=powershell
 `)
 
 	return filesystem.EnsureFileExist("hosts.ini", content)
