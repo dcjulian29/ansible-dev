@@ -10,6 +10,7 @@
     "golangci",
     "gomod",
     "GOPATH",
+    "hyperv",
     "ioapic",
     "ldflags",
     "modifyvm",
