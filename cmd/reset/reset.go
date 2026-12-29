@@ -84,7 +84,7 @@ func NewCommand() *cobra.Command {
 				}
 			}
 
-			err = ansible.ApplyRoles(roles, tags, verbose)
+			err = ansible.ApplyRoles(roles, tags, ansible.GroupLinux, verbose)
 			if err != nil {
 				return err
 			}

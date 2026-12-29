@@ -31,24 +31,26 @@ var (
 	roles   []string
 	tags    []string
 	verbose bool
+	windows bool
 )
 
 // NewCommand creates and returns the Cobra command for "ansible-dev start",
-// which boots every host in the project's inventory and optionally
-// provisions them with the specified Ansible roles. The command is also
-// aliased as "up" for convenience.
+// which boots the Linux VMs, or the Windows VMs with --windows, and
+// optionally provisions them with the specified Ansible roles. The command
+// is also aliased as "up" for convenience.
+//
+// This is where the operating system is chosen: the other commands act on
+// whichever VMs are up. Starting one group leaves the other as it is, so
+// running the command twice, with and without --windows, brings up both.
 //
 // The command proceeds in two phases:
 //
-//  1. Start VMs — reads the inventory via [ansible.GetInventory] and
-//     calls [vagrant.Up] for each host, passing the host name and IP
-//     address. Each VM is started sequentially; the command aborts on
-//     the first failure.
+//  1. Start VMs — reads the group's hosts via [ansible.GetInventory] and
+//     calls [vagrant.Up] for each one. Each VM is started sequentially;
+//     the command aborts on the first failure.
 //
-//  2. Provision (optional) — calls [ansible.ApplyRoles] with the
-//     collected roles, tags, and verbose flag. When no roles are
-//     specified (empty --role), ApplyRoles controls whether
-//     provisioning is skipped or a default set is applied.
+//  2. Provision (optional) — calls [ansible.ApplyRoles] to apply the
+//     roles from --role, if any, to the group that was started.
 //
 // Flags:
 //   - --role, -r:    one or more Ansible roles to provision the VMs
@@ -59,6 +61,8 @@ var (
 //     values (default empty).
 //   - --verbose, -v: tell Ansible to print more debug messages during
 //     provisioning (default false).
+//   - --windows:     start the Windows VMs instead of the Linux VMs
+//     (default false).
 //
 // A PreRunE hook performs two checks before execution:
 //  1. [ansible.EnsureAnsibleDirectory] — verifies the current directory
@@ -71,7 +75,12 @@ func NewCommand() *cobra.Command {
 		Aliases: []string{"up"},
 		Short:   "Starts and potentially provision the Ansible development vagrant environment",
 		RunE: func(_ *cobra.Command, _ []string) error {
-			inventory, err := ansible.GetInventory(ansible.GroupLinux)
+			group := ansible.GroupLinux
+			if windows {
+				group = ansible.GroupWindows
+			}
+
+			inventory, err := ansible.GetInventory(group)
 			if err != nil {
 				return err
 			}
@@ -82,12 +91,8 @@ func NewCommand() *cobra.Command {
 				}
 			}
 
-			err = ansible.ApplyRoles(roles, tags, verbose)
-			if err != nil {
-				return err
-			}
-
-			return nil
+			// The other group may already be up; its VMs are left alone.
+			return ansible.ApplyRoles(roles, tags, group, verbose)
 		},
 		PreRunE: func(_ *cobra.Command, _ []string) error {
 			if err := ansible.EnsureAnsibleDirectory(); err != nil {
@@ -105,6 +110,7 @@ func NewCommand() *cobra.Command {
 	cmd.Flags().StringSliceVarP(&roles, "role", "r", []string{}, "provision the VMs with the specified role(s)")
 	cmd.Flags().StringSliceVarP(&tags, "tag", "t", []string{}, "apply the role(s) with the specified tag(s)")
 	cmd.Flags().BoolVarP(&verbose, "verbose", "v", false, "tell Ansible to print more debug messages")
+	cmd.Flags().BoolVar(&windows, "windows", false, "start the Windows VMs instead of the Linux VMs")
 
 	return cmd
 }
