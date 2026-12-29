@@ -143,6 +143,10 @@ func TestPattern(t *testing.T) {
 	if got := inventory()[0].Pattern(); got != "debian,alma" {
 		t.Errorf("Pattern() = %q, want %q", got, "debian,alma")
 	}
+
+	if got := Pattern(inventory()); got != "debian,alma,win2025" {
+		t.Errorf("Pattern(both groups) = %q, want %q", got, "debian,alma,win2025")
+	}
 }
 
 func TestAddFlags(t *testing.T) {

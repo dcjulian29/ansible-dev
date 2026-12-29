@@ -44,6 +44,17 @@ func (g Group) Pattern() string {
 	return strings.Join(g.Machines, ",")
 }
 
+// Pattern returns the VMs of every group as one Ansible host pattern, for a
+// play that runs once on all of them.
+func Pattern(groups []Group) string {
+	patterns := []string{}
+	for _, g := range groups {
+		patterns = append(patterns, g.Pattern())
+	}
+
+	return strings.Join(patterns, ",")
+}
+
 // AddFlags adds --windows and --linux to a command that follows the VMs.
 func AddFlags(cmd *cobra.Command) {
 	cmd.Flags().Bool(ansible.GroupWindows, false, "act only on the Windows VMs")
