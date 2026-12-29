@@ -43,7 +43,7 @@ func TestGenerateRolePlay_WritesAValidSingleRolePlay(t *testing.T) {
 	// property that matters, not the exact formatting.
 	var plays []struct {
 		Hosts  string   `yaml:"hosts"`
-		Become bool     `yaml:"become"`
+		Become string   `yaml:"become"`
 		Roles  []string `yaml:"roles"`
 	}
 
@@ -59,8 +59,9 @@ func TestGenerateRolePlay_WritesAValidSingleRolePlay(t *testing.T) {
 		t.Errorf("hosts = %q, want %q", plays[0].Hosts, "all")
 	}
 
-	if !plays[0].Become {
-		t.Error("become = false, want true")
+	// sudo on Linux, nothing on Windows.
+	if want := "{{ 'windows' not in group_names }}"; plays[0].Become != want {
+		t.Errorf("become = %q, want %q", plays[0].Become, want)
 	}
 
 	if len(plays[0].Roles) != 1 || plays[0].Roles[0] != "dcjulian29.nginx" {
