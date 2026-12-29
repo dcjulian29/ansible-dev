@@ -21,6 +21,7 @@ package ansible
 // Fields:
 //   - Name:          human-readable identifier for the play (typically a role or playbook name).
 //   - Tags:          optional Ansible tags used to limit which tasks are executed.
+//   - Limit:         optional host pattern passed to --limit; the plays target "all".
 //   - AskVaultPass:  when true, the --ask-vault-password flag is passed to ansible-playbook.
 //   - AskBecomePass: when true, the --ask-become-pass flag is passed to ansible-playbook.
 //   - Check:         when true, the --check flag is passed so no changes are made.
@@ -30,6 +31,7 @@ package ansible
 type Play struct {
 	Name          string
 	Tags          []string
+	Limit         string
 	AskVaultPass  bool
 	AskBecomePass bool
 	Check         bool
