@@ -26,14 +26,16 @@ import (
 
 	"github.com/dcjulian29/ansible-dev/internal/ansible"
 	"github.com/dcjulian29/ansible-dev/internal/cmdargs"
+	"github.com/dcjulian29/ansible-dev/internal/target"
 	"github.com/dcjulian29/ansible-dev/internal/vagrant"
 	"github.com/dcjulian29/go-toolbox/execute"
 	"github.com/spf13/cobra"
 )
 
 // NewCommand creates and returns the Cobra command for "ansible-dev shell",
-// which runs an ad-hoc shell command on every host defined in the
-// project's hosts.ini inventory file.
+// which runs an ad-hoc shell command on the running VMs (see
+// [target.Running]), or only on those of one operating system with --windows
+// or --linux.
 //
 // Usage:
 //
@@ -41,18 +43,14 @@ import (
 //
 // Everything after the "--" separator is treated as the shell command to
 // execute. Multiple words are joined into a single string and passed to
-// the Ansible "shell" module via its -a argument. For example:
+// the Ansible "shell" module, or "win_shell" on Windows, via its -a argument
+// (see [shellArgs]). For example:
 //
 //	ansible-dev shell -- uptime
-//	ansible-dev shell -- cat /etc/hostname
+//	ansible-dev shell --windows -- Get-Service sshd
 //
-// Under the hood, the command invokes:
-//
-//	ansible -i hosts.ini -m shell -a "<command>" all
-//
-// targeting the "all" host pattern, which runs the command on every host
-// in the inventory. The arguments are checked by [cmdargs.AtLeastOne]: typed
-// bare (or with nothing after "--"), the command prints its help and exits 0.
+// The arguments are checked by [cmdargs.AtLeastOne]: typed bare (or with
+// nothing after "--"), the command prints its help and exits 0.
 //
 // A PreRunE hook performs two checks before execution:
 //  1. [ansible.EnsureAnsibleDirectory] — verifies the current directory
@@ -69,15 +67,21 @@ func NewCommand() *cobra.Command {
 		// The Args function used to accept anything and stash the joined
 		// words in a package variable for RunE; RunE now joins them itself.
 		Args: cmdargs.AtLeastOne("a shell command after --"),
-		RunE: func(_ *cobra.Command, args []string) error {
-			param := []string{
-				"-i", "hosts.ini",
-				"-m", "shell",
-				"-a", fmt.Sprintf("\"%s\"", strings.Join(args, " ")),
-				"all",
+		RunE: func(cmd *cobra.Command, args []string) error {
+			groups, err := target.Running(cmd)
+			if err != nil {
+				return err
 			}
 
-			return execute.ExternalProgram("ansible", param...)
+			// A command that fails on one group still runs on the other, as it
+			// does for the hosts within a group.
+			var failed error
+
+			for _, group := range groups {
+				failed = errors.Join(failed, execute.ExternalProgram("ansible", shellArgs(group, args)...))
+			}
+
+			return failed
 		},
 		PreRunE: func(_ *cobra.Command, _ []string) error {
 			if err := ansible.EnsureAnsibleDirectory(); err != nil {
@@ -88,5 +92,23 @@ func NewCommand() *cobra.Command {
 		},
 	}
 
+	target.AddFlags(cmd)
+
 	return cmd
+}
+
+// shellArgs returns the ansible arguments that run the words of a command on
+// a group's VMs: in sh on Linux, in PowerShell on Windows.
+func shellArgs(group target.Group, words []string) []string {
+	module := "shell"
+	if group.Name == ansible.GroupWindows {
+		module = "ansible.windows.win_shell"
+	}
+
+	return []string{
+		"-i", "hosts.ini",
+		"-m", module,
+		"-a", fmt.Sprintf("\"%s\"", strings.Join(words, " ")),
+		group.Pattern(),
+	}
 }
