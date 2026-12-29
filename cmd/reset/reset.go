@@ -21,8 +21,10 @@ package reset
 
 import (
 	"errors"
+	"strings"
 
 	"github.com/dcjulian29/ansible-dev/internal/ansible"
+	"github.com/dcjulian29/ansible-dev/internal/target"
 	"github.com/dcjulian29/ansible-dev/internal/vagrant"
 	"github.com/spf13/cobra"
 )
@@ -35,18 +37,20 @@ var (
 
 // NewCommand creates and returns the Cobra command for "ansible-dev reset".
 //
-// The command performs a full environment reset in three phases:
+// The command resets the VMs that exist, running or not (see
+// [target.Existing]), in three phases. It is an error if there are none.
 //
-//  1. Destroy – calls [vagrant.Destroy] to force-destroy all VMs and
+//  1. Destroy – calls [vagrant.Destroy] to force-destroy the VMs and
 //     remove local artifacts (ansible.log, .vagrant, .tmp).
-//  2. Recreate – reads the inventory via [ansible.GetInventory] and calls
-//     [vagrant.Up] for each host, booting the VM and waiting for network
-//     reachability.
+//  2. Recreate – calls [vagrant.Up] for each of the same VMs, booting it
+//     and waiting for network reachability.
 //  3. Provision (optional) – if one or more --role flags were provided,
 //     calls [ansible.ApplyRoles] to generate and execute a temporary
-//     playbook for each role.
+//     playbook for each role on those VMs.
 //
 // Flags:
+//   - --windows:    reset only the Windows VMs.
+//   - --linux:      reset only the Linux VMs.
 //   - --role:       one or more Ansible roles to apply after the VMs are
 //     brought online. May be specified multiple times or as a
 //     comma-separated list (default: none).
@@ -68,28 +72,27 @@ func NewCommand() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "reset",
 		Short: "Reset the Ansible development vagrant environment",
-		RunE: func(_ *cobra.Command, _ []string) error {
-			if err := vagrant.Destroy(); err != nil {
-				return err
-			}
-
-			inventory, err := ansible.GetInventory(ansible.GroupLinux)
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			names, others, err := target.Existing(cmd)
 			if err != nil {
 				return err
 			}
 
-			for _, host := range inventory {
-				if err := vagrant.Up(host.Name); err != nil {
+			if len(names) == 0 {
+				return errors.New("no matching VM exists to reset; run 'ansible-dev start', with --windows for the Windows VMs")
+			}
+
+			if err := vagrant.Destroy(names, others); err != nil {
+				return err
+			}
+
+			for _, name := range names {
+				if err := vagrant.Up(name); err != nil {
 					return err
 				}
 			}
 
-			err = ansible.ApplyRoles(roles, tags, ansible.GroupLinux, verbose)
-			if err != nil {
-				return err
-			}
-
-			return nil
+			return ansible.ApplyRoles(roles, tags, strings.Join(names, ","), verbose)
 		},
 		PreRunE: func(_ *cobra.Command, _ []string) error {
 			if err := ansible.EnsureAnsibleDirectory(); err != nil {
@@ -107,6 +110,8 @@ func NewCommand() *cobra.Command {
 	cmd.Flags().StringSliceVar(&roles, "role", []string{}, "provision the VMs with the specified role(s)")
 	cmd.Flags().StringSliceVar(&tags, "tag", []string{}, "apply the role with the specified tag(s)")
 	cmd.Flags().BoolVarP(&verbose, "verbose", "v", false, "tell Ansible to print more debug messages")
+
+	target.AddFlags(cmd)
 
 	return cmd
 }
