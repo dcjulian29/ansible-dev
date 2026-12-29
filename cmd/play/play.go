@@ -24,6 +24,7 @@ import (
 
 	"github.com/dcjulian29/ansible-dev/internal/ansible"
 	"github.com/dcjulian29/ansible-dev/internal/cmdargs"
+	"github.com/dcjulian29/ansible-dev/internal/target"
 	"github.com/dcjulian29/ansible-dev/internal/vagrant"
 	"github.com/spf13/cobra"
 )
@@ -53,7 +54,9 @@ func playFromFlags(cmd *cobra.Command, role string) ansible.Play {
 // Ansible role to apply — checked by [cmdargs.Required]: typed bare, it
 // prints its help and exits 0; given flags but no role name, it fails with
 // "expects a role name". It generates a temporary single-role playbook via
-// [ansible.GenerateRolePlay] and then executes it via [ansible.ExecutePlay].
+// [ansible.GenerateRolePlay] and then executes it via [ansible.ExecutePlay]
+// on the running VMs (see [target.Running]), or only on those of one
+// operating system with --windows or --linux.
 //
 // Flags are mapped to [ansible.Play] fields as follows:
 //   - --tags:                 comma-separated list of Ansible tags to
@@ -92,16 +95,18 @@ func NewCommand() *cobra.Command {
 		RunE: func(cmd *cobra.Command, args []string) error {
 			play := playFromFlags(cmd, args[0])
 
-			err := ansible.GenerateRolePlay(play.Name)
-			if err != nil {
-				return err
-			}
-			err = ansible.ExecutePlay(play)
+			groups, err := target.Running(cmd)
 			if err != nil {
 				return err
 			}
 
-			return nil
+			play.Limit = target.Pattern(groups)
+
+			if err := ansible.GenerateRolePlay(play.Name); err != nil {
+				return err
+			}
+
+			return ansible.ExecutePlay(play)
 		},
 		PreRunE: func(_ *cobra.Command, _ []string) error {
 			if err := ansible.EnsureAnsibleDirectory(); err != nil {
@@ -119,6 +124,8 @@ func NewCommand() *cobra.Command {
 	cmd.Flags().Bool("flush-cache", false, "clear the fact cache for every host in inventory")
 	cmd.Flags().BoolP("step", "s", false, "one-step-at-a-time: confirm each task before running")
 	cmd.Flags().StringSlice("tags", []string{}, "only plays and task tagged with these values")
+
+	target.AddFlags(cmd)
 
 	return cmd
 }
