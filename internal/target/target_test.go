@@ -111,6 +111,34 @@ func TestChoose_ErrorsOnAVMMissingFromTheInventory(t *testing.T) {
 	}
 }
 
+// others decides whether destroy deletes .vagrant, which would orphan any VM
+// that still exists.
+func TestSplit(t *testing.T) {
+	tests := map[string]struct {
+		only   string
+		groups []Group
+		names  string
+		others bool
+	}{
+		"every VM":                       {"", inventory(), "debian alma win2025", false},
+		"Windows, Linux still exists":    {ansible.GroupWindows, inventory(), "win2025", true},
+		"Windows, the only one left":     {ansible.GroupWindows, inventory()[1:], "win2025", false},
+		"Windows, only Linux exists":     {ansible.GroupWindows, inventory()[:1], "", true},
+		"no VM exists in either group":   {"", nil, "", false},
+		"Linux, and no VM exists at all": {ansible.GroupLinux, nil, "", false},
+	}
+
+	for name, tt := range tests {
+		t.Run(name, func(t *testing.T) {
+			names, others := split(tt.only, tt.groups)
+
+			if got := strings.Join(names, " "); got != tt.names || others != tt.others {
+				t.Errorf("split() = %q, %v; want %q, %v", got, others, tt.names, tt.others)
+			}
+		})
+	}
+}
+
 func TestPattern(t *testing.T) {
 	if got := inventory()[0].Pattern(); got != "debian,alma" {
 		t.Errorf("Pattern() = %q, want %q", got, "debian,alma")

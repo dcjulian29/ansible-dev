@@ -74,10 +74,35 @@ func RunningIfAny(cmd *cobra.Command) ([]Group, error) {
 	return find(onlyGroup(cmd), vagrant.Machine.Running)
 }
 
-// Existing returns the VMs that have been created, running or not, in the
-// same form as [Running]. Finding none is not an error.
-func Existing(cmd *cobra.Command) ([]Group, error) {
-	return find(onlyGroup(cmd), vagrant.Machine.Exists)
+// Existing returns the names of the VMs that have been created, running or
+// not, narrowed by the flags from [AddFlags]. Finding none is not an error.
+//
+// others reports whether the flags left out any VM that exists, so that
+// "destroy" knows if the state Vagrant keeps for them is still needed.
+func Existing(cmd *cobra.Command) (names []string, others bool, err error) {
+	groups, err := find("", vagrant.Machine.Exists)
+	if err != nil {
+		return nil, false, err
+	}
+
+	names, others = split(onlyGroup(cmd), groups)
+
+	return names, others, nil
+}
+
+// split returns the VMs of the group named by only, or of every group when it
+// is empty, and whether that leaves out any others.
+func split(only string, groups []Group) (names []string, others bool) {
+	for _, g := range groups {
+		if only != "" && g.Name != only {
+			others = true
+			continue
+		}
+
+		names = append(names, g.Machines...)
+	}
+
+	return names, others
 }
 
 func onlyGroup(cmd *cobra.Command) string {
