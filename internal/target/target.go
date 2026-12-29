@@ -56,18 +56,22 @@ func AddFlags(cmd *cobra.Command) {
 //
 // An error naming the command that starts them is returned if none are.
 func Running(cmd *cobra.Command) ([]Group, error) {
-	only := onlyGroup(cmd)
-
-	groups, err := find(only, vagrant.Machine.Running)
+	groups, err := RunningIfAny(cmd)
 	if err != nil {
 		return nil, err
 	}
 
 	if len(groups) == 0 {
-		return nil, notRunning(only)
+		return nil, notRunning(onlyGroup(cmd))
 	}
 
 	return groups, nil
+}
+
+// RunningIfAny is [Running] for a command such as "stop", which has nothing
+// left to do when no VM is running: finding none is not an error.
+func RunningIfAny(cmd *cobra.Command) ([]Group, error) {
+	return find(onlyGroup(cmd), vagrant.Machine.Running)
 }
 
 // Existing returns the VMs that have been created, running or not, in the
