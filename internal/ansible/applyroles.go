@@ -23,12 +23,14 @@ import (
 )
 
 // ApplyRoles iterates over the supplied role names, generates a temporary
-// single-role playbook for each, and executes it via ansible-playbook. The
-// optional tags slice limits task execution and verbose enables increased
-// output. Execution stops on the first error encountered.
-func ApplyRoles(roles []string, tags []string, verbose bool) error {
+// single-role playbook for each, and executes it via ansible-playbook on the
+// hosts that match limit, an Ansible host pattern. The optional tags slice
+// limits task execution and verbose enables increased output. Execution stops
+// on the first error encountered.
+func ApplyRoles(roles []string, tags []string, limit string, verbose bool) error {
 	play := Play{
 		Tags:       tags,
+		Limit:      limit,
 		FlushCache: true,
 		Verbose:    verbose,
 	}

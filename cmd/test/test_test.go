@@ -19,9 +19,12 @@ package test
 import (
 	"os"
 	"path/filepath"
-	"slices"
+	"reflect"
 	"strings"
 	"testing"
+
+	"github.com/dcjulian29/ansible-dev/internal/ansible"
+	"github.com/dcjulian29/ansible-dev/internal/target"
 )
 
 // run is not named execute: that would collide with the go-toolbox execute
@@ -83,34 +86,41 @@ func TestTestsFolder(t *testing.T) {
 	}
 }
 
-// Every *.sh runs, in name order; other files, such as notes, are left alone.
+// Every script runs on its own operating system, in name order; other files,
+// such as notes, are left alone.
 func TestTestScripts_All(t *testing.T) {
-	tests := testsWith(t, "b.sh", "a.sh", "README.md")
+	tests := testsWith(t, "b.sh", "a.sh", "c.ps1", "README.md")
 
 	got, err := testScripts(tests, "")
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	want := []string{
-		filepath.Join(tests, "a.sh"),
-		filepath.Join(tests, "b.sh"),
+	want := map[string][]string{
+		ansible.GroupLinux:   {filepath.Join(tests, "a.sh"), filepath.Join(tests, "b.sh")},
+		ansible.GroupWindows: {filepath.Join(tests, "c.ps1")},
 	}
 
-	if !slices.Equal(got, want) {
+	if !reflect.DeepEqual(got, want) {
 		t.Errorf("got %q, want %q", got, want)
 	}
 }
 
-// --script picks one script, with or without its .sh suffix.
+// --script picks one script, with or without its suffix. Without it, both
+// operating systems run their own script of that name.
 func TestTestScripts_One(t *testing.T) {
-	tests := testsWith(t, "a.sh", "ro-mounts.sh")
-	want := filepath.Join(tests, "ro-mounts.sh")
+	tests := testsWith(t, "a.sh", "b.ps1", "mounts.sh", "mounts.ps1")
+	linux := []string{filepath.Join(tests, "mounts.sh")}
+	windows := []string{filepath.Join(tests, "mounts.ps1")}
 
-	for _, name := range []string{"ro-mounts", "ro-mounts.sh"} {
+	for name, want := range map[string]map[string][]string{
+		"mounts":     {ansible.GroupLinux: linux, ansible.GroupWindows: windows},
+		"mounts.sh":  {ansible.GroupLinux: linux},
+		"mounts.ps1": {ansible.GroupWindows: windows},
+	} {
 		got, err := testScripts(tests, name)
-		if err != nil || len(got) != 1 || got[0] != want {
-			t.Errorf("%q: got %q, error = %v; want [%q]", name, got, err, want)
+		if err != nil || !reflect.DeepEqual(got, want) {
+			t.Errorf("%q: got %q, error = %v; want %q", name, got, err, want)
 		}
 	}
 }
@@ -136,22 +146,19 @@ func TestTestScripts_Errors(t *testing.T) {
 	}
 }
 
-// The script is pushed and run as root on every host, with forward slashes in
-// its path; --limit is passed only when given.
+// The script is pushed and run with forward slashes in its path, as root on
+// Linux only: Windows has no sudo. --limit is passed only when given.
 func TestScriptArgs(t *testing.T) {
-	script := filepath.Join("tests", "acme.nginx", "a.sh")
+	linux := target.Group{Name: ansible.GroupLinux, Machines: []string{"debian", "alma"}}
+	windows := target.Group{Name: ansible.GroupWindows, Machines: []string{"win2025"}}
 
-	want := []string{
-		"-i", "hosts.ini", "all", "--become",
-		"-m", "script", "-a", "tests/acme.nginx/a.sh",
+	got := strings.Join(scriptArgs(linux, filepath.Join("tests", "acme.nginx", "a.sh"), "debian"), " ")
+	if want := "-i hosts.ini debian,alma --become -m script -a tests/acme.nginx/a.sh --limit debian"; got != want {
+		t.Errorf("Linux with a limit: got %q, want %q", got, want)
 	}
 
-	if got := scriptArgs(script, ""); !slices.Equal(got, want) {
-		t.Errorf("no limit: got %q, want %q", got, want)
-	}
-
-	want = append(want, "--limit", "debian")
-	if got := scriptArgs(script, "debian"); !slices.Equal(got, want) {
-		t.Errorf("limit: got %q, want %q", got, want)
+	got = strings.Join(scriptArgs(windows, filepath.Join("tests", "acme.nginx", "a.ps1"), ""), " ")
+	if want := "-i hosts.ini win2025 -m script -a tests/acme.nginx/a.ps1"; got != want {
+		t.Errorf("Windows, no limit: got %q, want %q", got, want)
 	}
 }

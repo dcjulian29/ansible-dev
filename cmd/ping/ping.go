@@ -23,6 +23,7 @@ import (
 	"errors"
 
 	"github.com/dcjulian29/ansible-dev/internal/ansible"
+	"github.com/dcjulian29/ansible-dev/internal/target"
 	"github.com/dcjulian29/ansible-dev/internal/vagrant"
 	"github.com/dcjulian29/go-toolbox/execute"
 	"github.com/spf13/cobra"
@@ -30,11 +31,15 @@ import (
 
 // NewCommand creates and returns the Cobra command for "ansible-dev ping".
 //
-// The command runs "ansible -i hosts.ini -m ping all", which executes the
-// Ansible ping module against every host in the local inventory. This is a
+// The command runs the Ansible ping module against the running Linux VMs and
+// win_ping against the running Windows VMs (see [target.Running]). This is a
 // connectivity and authentication check — it confirms that Ansible can SSH
 // into each Vagrant VM and receive a "pong" response, rather than
 // performing an ICMP ping.
+//
+// Flags:
+//   - --windows: ping only the Windows VMs.
+//   - --linux:   ping only the Linux VMs.
 //
 // A PreRunE hook validates the environment with two checks:
 //  1. [ansible.EnsureAnsibleDirectory] confirms ansible.cfg is present.
@@ -49,13 +54,20 @@ func NewCommand() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "ping",
 		Short: "Ping the Ansible development vagrant environment",
-		RunE: func(_ *cobra.Command, _ []string) error {
-			err := execute.ExternalProgram("ansible", "-i", "hosts.ini", "-m", "ping", "all")
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			groups, err := target.Running(cmd)
 			if err != nil {
 				return err
 			}
 
-			return nil
+			// A failed group does not stop the other from being checked.
+			var failed error
+
+			for _, group := range groups {
+				failed = errors.Join(failed, execute.ExternalProgram("ansible", pingArgs(group)...))
+			}
+
+			return failed
 		},
 		PreRunE: func(_ *cobra.Command, _ []string) error {
 			if err := ansible.EnsureAnsibleDirectory(); err != nil {
@@ -66,5 +78,18 @@ func NewCommand() *cobra.Command {
 		},
 	}
 
+	target.AddFlags(cmd)
+
 	return cmd
+}
+
+// pingArgs returns the ansible arguments that ping a group's VMs. The ping
+// module needs Python, which the Windows VMs do not have.
+func pingArgs(group target.Group) []string {
+	module := "ping"
+	if group.Name == ansible.GroupWindows {
+		module = "ansible.windows.win_ping"
+	}
+
+	return []string{"-i", "hosts.ini", "-m", module, group.Pattern()}
 }

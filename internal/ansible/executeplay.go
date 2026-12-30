@@ -36,6 +36,10 @@ func playArguments(play Play) []string {
 		param = append(param, "--tags", strings.Join(play.Tags, ","))
 	}
 
+	if play.Limit != "" {
+		param = append(param, "--limit", play.Limit)
+	}
+
 	if play.FlushCache {
 		param = append(param, "--flush-cache")
 	}

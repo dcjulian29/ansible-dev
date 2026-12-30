@@ -17,25 +17,39 @@ limitations under the License.
 package ansible
 
 import (
-	"errors"
+	"fmt"
 	"strings"
 
 	"gopkg.in/ini.v1"
 )
 
+// The hosts.ini groups that hold the development VMs, by operating system.
+// Both are children of the [vagrant] group.
+const (
+	GroupLinux   = "linux"
+	GroupWindows = "windows"
+)
+
 // GetInventory reads the "hosts.ini" file in the current directory, parses
-// the [vagrant] INI section, and returns a slice of Inventory entries—one
-// per host defined in that section. An error is returned if the file cannot
-// be loaded or the [vagrant] section is missing.
-func GetInventory() ([]Inventory, error) {
-	inv, err := ini.Load("hosts.ini")
+// the INI section of the given group ([GroupLinux] or [GroupWindows]), and
+// returns a slice of Inventory entries—one per host defined in that section.
+//
+// An error is returned if the file cannot be loaded or the group is missing.
+// A hosts.ini from before the groups existed lists every host under
+// [vagrant], so the error says how to replace the file.
+func GetInventory(group string) ([]Inventory, error) {
+	// Ansible lists a group's children as bare names, which ini rejects
+	// unless boolean keys are allowed.
+	inv, err := ini.LoadSources(ini.LoadOptions{AllowBooleanKeys: true}, "hosts.ini")
 	if err != nil {
 		return []Inventory{}, err
 	}
 
-	section, err := inv.GetSection("vagrant")
+	section, err := inv.GetSection(group)
 	if err != nil {
-		return []Inventory{}, errors.New("can't find the 'vagrant' section in the hosts.ini file")
+		return []Inventory{}, fmt.Errorf(
+			"can't find the '%s' group in hosts.ini; delete the file and run 'ansible-dev start' to recreate it",
+			group)
 	}
 
 	inventory := []Inventory{}

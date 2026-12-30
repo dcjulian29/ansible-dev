@@ -21,22 +21,32 @@ package destroy
 
 import (
 	"errors"
+	"fmt"
 
 	"github.com/dcjulian29/ansible-dev/internal/ansible"
+	"github.com/dcjulian29/ansible-dev/internal/target"
 	"github.com/dcjulian29/ansible-dev/internal/vagrant"
+	"github.com/dcjulian29/go-toolbox/textformat"
 	"github.com/spf13/cobra"
 )
 
 // NewCommand creates and returns the Cobra command for "ansible-dev destroy".
 //
-// The command delegates to [vagrant.Destroy], which force-destroys all
-// managed VMs and removes the ansible.log, .vagrant, and .tmp artifacts
-// from the current directory.
+// The command delegates to [vagrant.Destroy], which force-destroys every VM
+// that exists, running or not, and removes the ansible.log and .tmp artifacts
+// from the current directory. The .vagrant directory goes too once no VM is
+// left.
 //
-// A PreRunE hook performs two validations before execution:
+// Flags:
+//   - --windows: destroy only the Windows VMs.
+//   - --linux:   destroy only the Linux VMs.
+//
+// A PreRunE hook performs three checks before execution:
 //  1. Calls [ansible.EnsureAnsibleDirectory] to confirm the current
 //     directory contains an ansible.cfg file.
-//  2. Calls [vagrant.EnsureVagrantfile] to confirm a Vagrantfile is
+//  2. Calls [ansible.EnsureHostsIni] to recreate hosts.ini if it is
+//     missing, since it says which group each VM belongs to.
+//  3. Calls [vagrant.EnsureVagrantfile] to confirm a Vagrantfile is
 //     present.
 //
 // An error is returned if either pre-flight check fails or if the
@@ -45,17 +55,32 @@ func NewCommand() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "destroy",
 		Short: "Destroy the Ansible development vagrant environment",
-		RunE: func(_ *cobra.Command, _ []string) error {
-			return vagrant.Destroy()
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			names, others, err := target.Existing(cmd)
+			if err != nil {
+				return err
+			}
+
+			if len(names) == 0 {
+				fmt.Println(textformat.Info("no matching VM exists, only removing local files"))
+			}
+
+			return vagrant.Destroy(names, others)
 		},
 		PreRunE: func(_ *cobra.Command, _ []string) error {
 			if err := ansible.EnsureAnsibleDirectory(); err != nil {
 				return errors.New("not an Ansible development directory")
 			}
 
+			if err := ansible.EnsureHostsIni(); err != nil {
+				return err
+			}
+
 			return vagrant.EnsureVagrantfile()
 		},
 	}
+
+	target.AddFlags(cmd)
 
 	return cmd
 }

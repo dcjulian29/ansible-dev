@@ -45,12 +45,13 @@ var force bool
 //	group_vars/vagrant.yml – group variables for the [vagrant] inventory group
 //	host_vars/debian.yml   – host variables for the "debian" VM
 //	host_vars/alma.yml     – host variables for the "alma" VM
-//	hosts.ini              – INI inventory with [vagrant] and [all:vars] sections
+//	host_vars/win2025.yml  – host variables for the "win2025" VM
+//	hosts.ini              – INI inventory with [linux] and [windows] groups
 //	playbooks/runbook.yml  – skeleton runbook playbook
 //	roles/                 – empty directory for Ansible roles
 //	.yamlignore            – files excluded from YAML linting (secrets.yml)
 //	.yamlint               – yamllint configuration
-//	Vagrantfile            – multi-VM Vagrant config (Debian + AlmaLinux, VirtualBox)
+//	Vagrantfile            – multi-VM Vagrant config (Debian, AlmaLinux, Windows Server)
 //
 // If ansible.cfg already exists and --force is not set, the command returns
 // an error without modifying any files. When --force is set, every file is
@@ -249,6 +250,7 @@ func groupVariables() error {
 // files for each VM defined in the default Vagrantfile:
 //   - host_vars/debian.yml – variables for the "debian" VM.
 //   - host_vars/alma.yml   – variables for the "alma" VM.
+//   - host_vars/win2025.yml – variables for the "win2025" VM.
 //
 // Each file contains a single placeholder variable. An error is returned
 // if the directory or any file cannot be created.
@@ -272,15 +274,18 @@ func hostVariables() error {
 		return err
 	}
 
+	fmt.Println("  ...    win2025.yml")
+
+	if err := filesystem.EnsureFileExist("host_vars/win2025.yml", content); err != nil {
+		return err
+	}
+
 	return nil
 }
 
-// inventoryFile creates the "hosts.ini" Ansible inventory file. The
-// generated inventory defines:
-//   - A [vagrant] group with two hosts: "debian" (192.168.57.5) and
-//     "alma" (192.168.57.6).
-//   - An [all:vars] section with SSH connection parameters configured for
-//     Vagrant (insecure private key, disabled host-key checking, port 22).
+// inventoryFile creates the "hosts.ini" Ansible inventory file via
+// [ansible.EnsureHostsIni]. The VMs are listed by operating system, with
+// placeholder addresses that "ansible-dev start" replaces.
 //
 // An error is returned if the file cannot be created or written.
 func inventoryFile() error {
@@ -291,7 +296,8 @@ func inventoryFile() error {
 
 // runbook creates the "playbooks/" directory and a skeleton runbook
 // playbook at "playbooks/runbook.yml". The generated playbook targets all
-// hosts with become enabled, fatal error escalation, and fact gathering.
+// hosts with fatal error escalation and fact gathering, and with become
+// enabled except on the Windows group, as in [ansible.GenerateRolePlay].
 // Task, handler, and variable sections are present as commented-out
 // placeholders.
 //
@@ -307,7 +313,7 @@ func runbook() error {
 	content := []byte(`---
 - name: Test Ansible Runbook
   hosts: all
-  become: true
+  become: "{{ 'windows' not in group_names }}"
   any_errors_fatal: true
   gather_facts: true
 
@@ -392,16 +398,18 @@ ignore-from-file:
 }
 
 // vagrantFile creates the "Vagrantfile" for the development environment.
-// The generated configuration defines a VirtualBox-backed, multi-VM setup
-// with the following characteristics:
+// The generated configuration defines a multi-VM setup with the following
+// characteristics:
 //
-//   - Shared settings: insecure SSH key insertion disabled, synced folders
-//     disabled, 600-second boot timeout, and a connectivity ping to the
-//     host at 192.168.57.1 on every provision.
-//   - VirtualBox provider: 4 CPUs, 4 GB RAM, headless mode, VMSVGA
-//     graphics, IOAPIC enabled, and guest additions checking disabled.
-//   - "debian" VM: debian/bookworm64 box at 192.168.57.5.
-//   - "alma" VM: almalinux/10 box at 192.168.57.6.
+//   - Provider: Hyper-V on Windows and libvirt on Linux when they are
+//     available, otherwise VirtualBox. Each VM gets 2 CPUs and 4 GB RAM.
+//   - Shared settings: Vagrant's insecure SSH key is kept, synced folders
+//     are disabled, and the boot timeout is an hour.
+//   - "debian" and "alma" VMs, the inventory's [linux] group.
+//   - "win2025" VM, the [windows] group, which a plain "vagrant up" does
+//     not start.
+//
+// The VM names must match the ones [ansible.EnsureHostsIni] writes.
 //
 // An error is returned if the file cannot be created or written.
 func vagrantFile() error {
@@ -458,14 +466,21 @@ Vagrant.configure("2") do |config|
     lv.driver = "kvm"
   end
 
-  config.vm.define "debian" do |c|
+  # Not started by a plain "vagrant up", only by "ansible-dev start".
+
+  config.vm.define "debian", autostart: false do |c|
     c.vm.box      = "dcjulian29/debian-13"
     c.vm.hostname = "debian.dev"
   end
 
-  config.vm.define "alma" do |c|
+  config.vm.define "alma", autostart: false do |c|
     c.vm.box      = "dcjulian29/almalinux-10"
     c.vm.hostname = "alma.dev"
+  end
+
+  config.vm.define "win2025", autostart: false do |c|
+    c.vm.box      = "dcjulian29/windows-server-2025"
+    c.vm.hostname = "win2025"
   end
 end
 `)

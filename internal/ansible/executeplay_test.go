@@ -28,6 +28,7 @@ func TestPlayArguments_EveryField(t *testing.T) {
 	got := playArguments(Play{
 		Name:          "acme.nginx",
 		Tags:          []string{"install", "configure"},
+		Limit:         "debian,alma",
 		AskBecomePass: true,
 		AskVaultPass:  true,
 		Check:         true,
@@ -38,6 +39,7 @@ func TestPlayArguments_EveryField(t *testing.T) {
 
 	want := []string{
 		"--tags", "install,configure",
+		"--limit", "debian,alma",
 		"--flush-cache",
 		"--check",
 		"--ask-vault-password",

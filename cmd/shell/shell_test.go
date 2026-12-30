@@ -19,7 +19,27 @@ package shell
 import (
 	"strings"
 	"testing"
+
+	"github.com/dcjulian29/ansible-dev/internal/ansible"
+	"github.com/dcjulian29/ansible-dev/internal/target"
 )
+
+func TestShellArgs(t *testing.T) {
+	tests := map[string]target.Group{
+		`-i hosts.ini -m shell -a "hostname -s" debian,alma`: {
+			Name: ansible.GroupLinux, Machines: []string{"debian", "alma"},
+		},
+		`-i hosts.ini -m ansible.windows.win_shell -a "hostname -s" win2025`: {
+			Name: ansible.GroupWindows, Machines: []string{"win2025"},
+		},
+	}
+
+	for want, group := range tests {
+		if got := strings.Join(shellArgs(group, []string{"hostname", "-s"}), " "); got != want {
+			t.Errorf("shellArgs(%s) = %q, want %q", group.Name, got, want)
+		}
+	}
+}
 
 // run is not named execute: that would collide with the go-toolbox execute
 // package shell.go imports.

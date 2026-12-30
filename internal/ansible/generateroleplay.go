@@ -50,11 +50,14 @@ func GenerateRolePlay(roleName string) error {
 
 	defer file.Close() //nolint
 
+	// Windows has no sudo, and its vagrant user is already an administrator.
+	// This is a keyword on the play, not ansible_become in the inventory,
+	// because that would also cancel a role's own "become" with runas.
 	content := `---
 - name: Test Ansible Role
   hosts: all
   any_errors_fatal: true
-  become: true
+  become: "{{ 'windows' not in group_names }}"
 
   roles:
 `

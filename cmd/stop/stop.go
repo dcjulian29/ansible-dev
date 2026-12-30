@@ -21,22 +21,27 @@ package stop
 
 import (
 	"errors"
+	"fmt"
 
 	"github.com/dcjulian29/ansible-dev/internal/ansible"
+	"github.com/dcjulian29/ansible-dev/internal/target"
 	"github.com/dcjulian29/ansible-dev/internal/vagrant"
+	"github.com/dcjulian29/go-toolbox/textformat"
 	"github.com/spf13/cobra"
 )
 
 // NewCommand creates and returns the Cobra command for "ansible-dev stop",
-// which gracefully halts every Vagrant VM in the development environment
-// by delegating to [vagrant.Down]. The command is also aliased as "down"
-// for convenience.
+// which gracefully halts every running VM, Linux and Windows, by delegating
+// to [vagrant.Down]. The command is also aliased as "down" for convenience.
 //
-// The command has no flags or positional arguments. It complements the
-// "ansible-dev start" / "up" command: "start" boots and optionally
-// provisions the VMs, while "stop" / "down" shuts them down without
-// destroying their state. To fully tear down the environment (including
-// removing VM disk images), use "ansible-dev destroy" instead.
+// It complements the "ansible-dev start" / "up" command: "start" boots and
+// optionally provisions the VMs, while "stop" / "down" shuts them down
+// without destroying their state. To fully tear down the environment
+// (including removing VM disk images), use "ansible-dev destroy" instead.
+//
+// Flags:
+//   - --windows: stop only the Windows VMs.
+//   - --linux:   stop only the Linux VMs.
 //
 // A PreRunE hook performs two checks before execution:
 //  1. [ansible.EnsureAnsibleDirectory] — verifies the current directory
@@ -49,8 +54,23 @@ func NewCommand() *cobra.Command {
 		Use:     "stop",
 		Aliases: []string{"down"},
 		Short:   "Stops the Ansible development vagrant environment",
-		RunE: func(_ *cobra.Command, _ []string) error {
-			return vagrant.Down()
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			groups, err := target.RunningIfAny(cmd)
+			if err != nil {
+				return err
+			}
+
+			if len(groups) == 0 {
+				fmt.Println(textformat.Info("nothing to stop, no matching VM is running"))
+			}
+
+			for _, group := range groups {
+				if err := vagrant.Down(group.Machines); err != nil {
+					return err
+				}
+			}
+
+			return nil
 		},
 		PreRunE: func(_ *cobra.Command, _ []string) error {
 			if err := ansible.EnsureAnsibleDirectory(); err != nil {
@@ -60,6 +80,8 @@ func NewCommand() *cobra.Command {
 			return vagrant.EnsureVagrantfile()
 		},
 	}
+
+	target.AddFlags(cmd)
 
 	return cmd
 }
