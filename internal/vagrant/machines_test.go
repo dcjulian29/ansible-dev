@@ -17,6 +17,7 @@ limitations under the License.
 package vagrant
 
 import (
+	"errors"
 	"slices"
 	"testing"
 )
@@ -37,6 +38,46 @@ func TestParseMachines(t *testing.T) {
 
 	if got := parseMachines(out); !slices.Equal(got, want) {
 		t.Errorf("parseMachines() = %v, want %v", got, want)
+	}
+}
+
+func TestStatusError(t *testing.T) {
+	exit := errors.New("exit status 1")
+
+	tests := []struct {
+		name, stdout, stderr, want string
+	}{
+		{
+			// Real output, shortened, for a VM name that isn't defined.
+			name: "message on stdout",
+			stdout: "1798601280,,ui,error,The machine was not found.\r\n" +
+				"1798601280,,error-exit,Vagrant::Errors::MachineNotFound," +
+				"The machine%!(VAGRANT_COMMA) 'x'%!(VAGRANT_COMMA) was not found\\nfor this environment.\r\n",
+			want: "vagrant status: exit status 1\nThe machine, 'x', was not found\nfor this environment.",
+		},
+		{
+			name:   "message on stderr",
+			stderr: "Vagrant failed to initialize at a very early stage\r\n",
+			want:   "vagrant status: exit status 1\nVagrant failed to initialize at a very early stage",
+		},
+		{
+			name: "no message",
+			want: "vagrant status: exit status 1",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			err := statusError(exit, tt.stdout, tt.stderr)
+
+			if err.Error() != tt.want {
+				t.Errorf("statusError() = %q, want %q", err, tt.want)
+			}
+
+			if !errors.Is(err, exit) {
+				t.Error("statusError() does not wrap the original error")
+			}
+		})
 	}
 }
 
