@@ -21,31 +21,34 @@ import (
 	"github.com/dcjulian29/go-toolbox/filesystem"
 )
 
-// Destroy tears down the Vagrant environment and removes all local
-// artifacts produced during a development session. It performs the
-// following steps in order:
+// Destroy deletes the named VMs and removes the local artifacts produced
+// during a development session. It performs the following steps in order:
 //
-//  1. Runs "vagrant destroy --force" to stop and delete all managed VMs.
+//  1. Runs "vagrant destroy --force <name>" for each VM.
 //  2. Removes the "ansible.log" file created by ansible-playbook runs.
-//  3. Removes the ".vagrant" directory that stores Vagrant machine state.
+//  3. Removes the ".vagrant" directory that stores Vagrant machine state,
+//     unless others is true: Vagrant would lose track of the VMs that still
+//     exist, leaving them running with nothing to manage them.
 //  4. Removes the ".tmp" directory used for generated playbook files
 //     (see [ansible.GenerateRolePlay] and [ansible.GeneratePlaybookPlay]).
 //
 // Execution stops and the first encountered error is returned if any step
-// fails. A nil return indicates the environment was fully cleaned up.
-func Destroy() error {
-	param := []string{"destroy", "--force"}
-
-	if err := execute.ExternalProgram("vagrant", param...); err != nil {
-		return err
+// fails.
+func Destroy(names []string, others bool) error {
+	for _, name := range names {
+		if err := execute.ExternalProgram("vagrant", "destroy", "--force", name); err != nil {
+			return err
+		}
 	}
 
 	if err := filesystem.RemoveFile("ansible.log"); err != nil {
 		return err
 	}
 
-	if err := filesystem.RemoveDirectory(".vagrant"); err != nil {
-		return err
+	if !others {
+		if err := filesystem.RemoveDirectory(".vagrant"); err != nil {
+			return err
+		}
 	}
 
 	if err := filesystem.RemoveDirectory(".tmp"); err != nil {

@@ -18,6 +18,7 @@ package ansible
 
 import (
 	"os"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -46,18 +47,25 @@ func TestEnsureHostsIni_CreatesAUsableDefault(t *testing.T) {
 
 	// The generated file must be readable by GetInventory, since the two are
 	// used together: start writes placeholder addresses, then overwrites them.
-	inventory, err := GetInventory()
-	if err != nil {
-		t.Fatalf("GetInventory() on the generated file: %v", err)
-	}
+	for group, want := range map[string]int{GroupLinux: 2, GroupWindows: 1} {
+		inventory, err := GetInventory(group)
+		if err != nil {
+			t.Fatalf("GetInventory(%q) on the generated file: %v", group, err)
+		}
 
-	if len(inventory) != 2 {
-		t.Fatalf("inventory = %+v, want two placeholder hosts", inventory)
-	}
+		if len(inventory) != want {
+			t.Fatalf("%s = %+v, want %d placeholder host(s)", group, inventory, want)
+		}
 
-	for _, i := range inventory {
-		if i.Address != "0.0.0.0" {
-			t.Errorf("host %q address = %q, want the 0.0.0.0 placeholder", i.Name, i.Address)
+		for _, i := range inventory {
+			if i.Address != "0.0.0.0" {
+				t.Errorf("host %q address = %q, want the 0.0.0.0 placeholder", i.Name, i.Address)
+			}
+
+			// Ansible warns on every run when a host and a group share a name.
+			if i.Name == group {
+				t.Errorf("host %q has the same name as its group", i.Name)
+			}
 		}
 	}
 }
@@ -83,50 +91,59 @@ func TestEnsureHostsIni_LeavesAnExistingFileAlone(t *testing.T) {
 	}
 }
 
-func TestGetInventory_ParsesTheVagrantSection(t *testing.T) {
-	hostsProject(t, `[vagrant]
-debian ansible_host=192.168.1.10
-alma   ansible_host=192.168.1.11
+func TestGetInventory_ReturnsOnlyTheGroupsHosts(t *testing.T) {
+	hostsProject(t, `[linux]
+debian ansible_host=192.0.2.10
+alma   ansible_host=192.0.2.11
+
+[windows]
+win2025 ansible_host=192.0.2.12
+
+[vagrant:children]
+linux
+windows
 
 [all:vars]
 ansible_user=vagrant
 `)
 
-	got, err := GetInventory()
-	if err != nil {
-		t.Fatalf("GetInventory() error = %v, want nil", err)
+	tests := map[string][]Inventory{
+		GroupLinux:   {{Name: "debian", Address: "192.0.2.10"}, {Name: "alma", Address: "192.0.2.11"}},
+		GroupWindows: {{Name: "win2025", Address: "192.0.2.12"}},
 	}
 
-	if len(got) != 2 {
-		t.Fatalf("inventory = %+v, want two hosts from the [vagrant] section only", got)
-	}
+	for group, want := range tests {
+		got, err := GetInventory(group)
+		if err != nil {
+			t.Fatalf("GetInventory(%q) error = %v, want nil", group, err)
+		}
 
-	want := map[string]string{"debian": "192.168.1.10", "alma": "192.168.1.11"}
-
-	for _, i := range got {
-		if want[i.Name] != i.Address {
-			t.Errorf("host %q = %q, want %q", i.Name, i.Address, want[i.Name])
+		if !slices.Equal(got, want) {
+			t.Errorf("GetInventory(%q) = %+v, want %+v", group, got, want)
 		}
 	}
 }
 
-func TestGetInventory_ErrorsWithoutTheVagrantSection(t *testing.T) {
-	hostsProject(t, "[production]\nweb ansible_host=10.0.0.1\n")
+// A hosts.ini from before the groups existed must say how to replace it.
+func TestGetInventory_ExplainsAnOldFile(t *testing.T) {
+	hostsProject(t, "[vagrant]\ndebian ansible_host=192.0.2.10\n")
 
-	_, err := GetInventory()
+	_, err := GetInventory(GroupLinux)
 	if err == nil {
 		t.Fatal("GetInventory() error = nil, want an error")
 	}
 
-	if !strings.Contains(err.Error(), "vagrant") {
-		t.Errorf("error = %q, want it to name the missing section", err)
+	for _, want := range []string{"'linux'", "delete the file", "ansible-dev start"} {
+		if !strings.Contains(err.Error(), want) {
+			t.Errorf("error = %q, want it to contain %q", err, want)
+		}
 	}
 }
 
 func TestGetInventory_ErrorsWhenTheFileIsMissing(t *testing.T) {
 	hostsProject(t, "")
 
-	if _, err := GetInventory(); err == nil {
+	if _, err := GetInventory(GroupLinux); err == nil {
 		t.Error("GetInventory() error = nil, want an error when hosts.ini is absent")
 	}
 }

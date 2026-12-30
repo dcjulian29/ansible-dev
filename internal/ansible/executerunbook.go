@@ -26,42 +26,17 @@ import (
 // ExecuteRunbook runs the fixed runbook playbook located at
 // "playbooks/runbook.yml" using ansible-playbook. Unlike [ExecutePlay],
 // which operates on the generated ".tmp/play.yml" file, ExecuteRunbook
-// targets the project's canonical runbook directly and does not support
-// tag-based filtering.
+// targets the project's canonical runbook directly.
 //
-// Command-line flags are derived from the supplied [Play] struct:
-//
-//   - [Play.FlushCache]:    passes --flush-cache to clear the fact cache.
-//   - [Play.AskVaultPass]:  passes --ask-vault-password for encrypted vaults.
-//   - [Play.Verbose]:       passes -v for increased output verbosity.
-//   - [Play.Step]:          passes --step to confirm each task interactively.
-//
-// The [Play.Tags] and [Play.Name] fields are ignored by this function.
+// Command-line flags are derived from the fields of the supplied [Play]
+// struct, as they are for ExecutePlay.
 //
 // If an "ansible.log" file exists in the current directory it is removed
 // before execution to ensure a clean log for the run. An error is returned
 // if the log cannot be removed or if ansible-playbook exits with a
 // non-zero status.
 func ExecuteRunbook(play Play) error {
-	var param []string
-
-	if play.FlushCache {
-		param = append(param, "--flush-cache")
-	}
-
-	if play.AskVaultPass {
-		param = append(param, "--ask-vault-password")
-	}
-
-	if play.Verbose {
-		param = append(param, "-v")
-	}
-
-	if play.Step {
-		param = append(param, "--step")
-	}
-
-	param = append(param, "playbooks/runbook.yml")
+	param := append(playArguments(play), "playbooks/runbook.yml")
 
 	if filesystem.FileExist("ansible.log") {
 		if err := os.Remove("ansible.log"); err != nil {
