@@ -17,10 +17,11 @@ limitations under the License.
 package vagrant
 
 import (
+	"bytes"
 	"fmt"
+	"os/exec"
 	"strings"
 
-	"github.com/dcjulian29/go-toolbox/execute"
 	"github.com/dcjulian29/go-toolbox/spinner"
 )
 
@@ -55,17 +56,46 @@ func Machines() ([]Machine, error) {
 		return nil, fmt.Errorf("failed to create spinner: %w", err)
 	}
 
+	// Not execute.ExternalProgramCapture: it drops stdout when the program
+	// fails, and that is where Vagrant's message is.
+	var stdout, stderr bytes.Buffer
+
+	cmd := exec.Command("vagrant", "status", "--machine-readable")
+	cmd.Stdout = &stdout
+	cmd.Stderr = &stderr
+
 	_ = spin.Start()
 
-	out, err := execute.ExternalProgramCapture("vagrant", "status", "--machine-readable")
+	err = cmd.Run()
 
 	_ = spin.Stop()
 
 	if err != nil {
-		return nil, fmt.Errorf("vagrant status: %w", err)
+		return nil, statusError(err, stdout.String(), stderr.String())
 	}
 
-	return parseMachines(out), nil
+	return parseMachines(stdout.String()), nil
+}
+
+// statusError adds Vagrant's own message to a failed "vagrant status
+// --machine-readable". Vagrant writes it to stdout as
+// "timestamp,,error-exit,class,message", with newlines and commas escaped.
+// Only errors from before it reads the Vagrantfile's VMs go to stderr.
+func statusError(err error, stdout, stderr string) error {
+	message := strings.TrimSpace(stderr)
+
+	for _, line := range strings.Split(stdout, "\n") {
+		fields := strings.SplitN(strings.TrimSpace(line), ",", 5)
+		if len(fields) == 5 && fields[2] == "error-exit" {
+			message = strings.NewReplacer(`\n`, "\n", `\r`, "", "%!(VAGRANT_COMMA)", ",").Replace(fields[4])
+		}
+	}
+
+	if message == "" {
+		return fmt.Errorf("vagrant status: %w", err)
+	}
+
+	return fmt.Errorf("vagrant status: %w\n%s", err, message)
 }
 
 // parseMachines reads the VM states from "vagrant status --machine-readable"
