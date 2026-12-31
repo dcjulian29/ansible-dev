@@ -79,17 +79,24 @@ func TestNewCmd_ScaffoldPassesLint(t *testing.T) {
 
 	// The namespace comes from the role argument, since TestMain leaves no
 	// configuration to supply one.
-	cmd := newCmd()
-	cmd.SetArgs([]string{"dcjulian29.linttest", "-d", "exercise the scaffold"})
+	for name, args := range map[string][]string{
+		"dcjulian29.linttest":     nil,
+		"dcjulian29.win_linttest": {"--windows"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			cmd := newCmd()
+			cmd.SetArgs(append([]string{name, "-d", "exercise the scaffold"}, args...))
 
-	if err := cmd.Execute(); err != nil {
-		t.Fatalf("role new: %v", err)
+			if err := cmd.Execute(); err != nil {
+				t.Fatalf("role new: %v", err)
+			}
+
+			role := filepath.Join(dir, "roles", name)
+
+			lint(t, role, "yamllint", ".")
+			// --strict because the .yamllint incompatibility was only a
+			// warning, and ansible-lint exits 0 on warnings.
+			lint(t, role, "ansible-lint", "--profile", "production", "--strict")
+		})
 	}
-
-	role := filepath.Join(dir, "roles", "dcjulian29.linttest")
-
-	lint(t, role, "yamllint", ".")
-	// --strict because the .yamllint incompatibility was only a warning, and
-	// ansible-lint exits 0 on warnings.
-	lint(t, role, "ansible-lint", "--profile", "production", "--strict")
 }

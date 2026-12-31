@@ -4,7 +4,7 @@ galaxy_info:
   author: Julian Easterling
   description: !!ROLE_DESC!!
   galaxy_tags:
-    - !!ROLE_NAME!!
+!!ROLE_TAGS!!
     - !!ROLE_NAMESPACE!!
   license: Apache-2.0
   min_ansible_version: "!!ANSIBLE_VERSION!!"
