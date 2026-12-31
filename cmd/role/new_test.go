@@ -17,12 +17,15 @@ limitations under the License.
 package role
 
 import (
+	"io"
 	"os"
 	"path/filepath"
+	"reflect"
 	"runtime"
 	"strings"
 	"testing"
 
+	"github.com/dcjulian29/ansible-dev/internal/ansible"
 	"github.com/dcjulian29/ansible-dev/internal/settings"
 	"github.com/spf13/cobra"
 )
@@ -237,6 +240,109 @@ func TestNewCmd_ExistingRoleIsRefusedBeforeAnsibleRuns(t *testing.T) {
 	err := cmd.Execute()
 	if err == nil || !strings.Contains(err.Error(), "exists. Use '--force'") {
 		t.Errorf("role new error = %v, want the existing role refused before ansible-galaxy runs", err)
+	}
+}
+
+func TestRolePlatformsAndConfirmName(t *testing.T) {
+	windows := ansible.WindowsPlatforms()
+
+	tests := []struct {
+		name, role string
+		args       []string
+		want       []ansible.Platform
+		asks       bool
+	}{
+		{"default", "nginx", nil, ansible.DefaultPlatforms(), false},
+		{"windows", "acme.win_firewall", []string{"--windows"}, windows, false},
+		{"windows without the prefix", "acme.firewall", []string{"--windows"}, windows, true},
+		// The namespace is not part of the name.
+		{"prefix on the namespace", "win_acme.firewall", []string{"--windows"}, windows, true},
+		{"windows as a platform", "firewall", []string{"--platform", "Windows:2025"}, windows, true},
+		{
+			"windows and linux", "firewall",
+			[]string{"--platform", "Windows:2025", "--platform", "EL:10"},
+			append(ansible.WindowsPlatforms(), ansible.Platform{Name: "EL", Versions: []string{"10"}}), false,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			cmd := command(t, tt.args...)
+			cmd.SetIn(strings.NewReader(""))
+			cmd.SetOut(io.Discard)
+
+			got, err := rolePlatforms(cmd)
+			if err != nil {
+				t.Fatalf("rolePlatforms() error = %v, want nil", err)
+			}
+
+			if !reflect.DeepEqual(got, tt.want) {
+				t.Errorf("rolePlatforms() = %v, want %v", got, tt.want)
+			}
+
+			// Without any input the answer is no, so being asked is an error.
+			if err := confirmName(cmd, tt.role, got); (err != nil) != tt.asks {
+				t.Errorf("confirmName(%q) error = %v, want to be asked: %v", tt.role, err, tt.asks)
+			}
+		})
+	}
+}
+
+func TestConfirmName_OnlyYesCreatesTheRole(t *testing.T) {
+	for input, created := range map[string]bool{"y\n": true, "yes\n": true, "n\n": false, "\n": false} {
+		cmd := command(t, "--windows")
+		cmd.SetIn(strings.NewReader(input))
+
+		var out strings.Builder
+
+		cmd.SetOut(&out)
+
+		if err := confirmName(cmd, "acme.firewall", ansible.WindowsPlatforms()); (err == nil) != created {
+			t.Errorf("answer %q: error = %v, want created: %v", input, err, created)
+		}
+
+		if !strings.Contains(out.String(), "win_firewall") {
+			t.Errorf("prompt = %q, want it to suggest win_firewall", out.String())
+		}
+	}
+}
+
+// Declining must leave everything alone, above all with --force and an
+// existing role. PATH is empty, so ansible-galaxy cannot run first either.
+func TestNewCmd_DecliningTheNameKeepsTheExistingRole(t *testing.T) {
+	t.Chdir(t.TempDir())
+	t.Setenv("PATH", "")
+
+	if err := os.WriteFile("ansible.cfg", []byte("[defaults]\nroles_path = ./roles\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	folder := filepath.Join("roles", "acme.firewall")
+
+	if err := os.MkdirAll(folder, 0o750); err != nil {
+		t.Fatal(err)
+	}
+
+	cmd := newCmd()
+	cmd.SetArgs([]string{"acme.firewall", "--windows", "--force"})
+	cmd.SetIn(strings.NewReader("n\n"))
+	cmd.SetOut(io.Discard)
+
+	err := cmd.Execute()
+	if err == nil || !strings.Contains(err.Error(), "was not created") {
+		t.Errorf("role new error = %v, want the role not created", err)
+	}
+
+	if _, err := os.Stat(folder); err != nil {
+		t.Errorf("the existing role was removed after a no: %v", err)
+	}
+}
+
+func TestNewCmd_WindowsExcludesPlatform(t *testing.T) {
+	cmd := command(t, "--windows", "--platform", "EL:10")
+
+	if err := cmd.ValidateFlagGroups(); err == nil {
+		t.Error("--windows with --platform: error = nil, want them refused together")
 	}
 }
 
