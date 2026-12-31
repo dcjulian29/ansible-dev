@@ -58,6 +58,18 @@ func DefaultPlatforms() []Platform {
 	}
 }
 
+// WindowsPlatforms returns the platforms a new Windows role declares: Windows
+// Server 2025, the version of the development VM.
+func WindowsPlatforms() []Platform {
+	return []Platform{{Name: "Windows", Versions: []string{"2025"}}}
+}
+
+// WindowsOnly reports whether Windows is the only platform. A role may also
+// cover Linux and Windows together.
+func WindowsOnly(platforms []Platform) bool {
+	return len(platforms) == 1 && platforms[0].Name == "Windows"
+}
+
 // ParsePlatforms turns --platform values of the form NAME:VERSION[,VERSION...]
 // (for example "Debian:trixie,bookworm") into platforms, in the order given.
 // No values means [DefaultPlatforms].

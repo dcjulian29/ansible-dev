@@ -19,6 +19,7 @@ package role
 import (
 	"fmt"
 	"path/filepath"
+	"strings"
 
 	"github.com/dcjulian29/ansible-dev/internal/ansible"
 	"github.com/dcjulian29/ansible-dev/internal/cmdargs"
@@ -60,6 +61,32 @@ func resolveNamespace(cmd *cobra.Command, role string) (string, error) {
 	}
 
 	return namespace, nil
+}
+
+// rolePlatforms returns the platforms the new role declares: Windows Server
+// 2025 with --windows, otherwise the --platform values or their default. Cobra
+// refuses the two flags together.
+func rolePlatforms(cmd *cobra.Command) ([]ansible.Platform, error) {
+	if windows, _ := cmd.Flags().GetBool("windows"); windows {
+		return ansible.WindowsPlatforms(), nil
+	}
+
+	values, _ := cmd.Flags().GetStringArray("platform")
+
+	return ansible.ParsePlatforms(values)
+}
+
+// nameWarning returns a warning when a Windows-only role's name lacks the
+// "win_" prefix, or "" when there is nothing to warn about. The prefix is only
+// a convention, so the role is still created.
+func nameWarning(role string, platforms []ansible.Platform) string {
+	name := ansible.BaseRoleName(role)
+
+	if !ansible.WindowsOnly(platforms) || strings.HasPrefix(name, "win_") {
+		return ""
+	}
+
+	return fmt.Sprintf("Windows role names start with 'win_' by convention, such as 'win_%s'", name)
 }
 
 // newCmd creates the Cobra command for "ansible-dev role new", which
@@ -121,6 +148,11 @@ func resolveNamespace(cmd *cobra.Command, role string) (string, error) {
 //     NAME:VERSION[,VERSION...] (for example "Debian:trixie,bookworm");
 //     repeat it for each platform. Names are checked against the Galaxy list
 //     and versions are always quoted. Defaults to Debian trixie and EL 10.
+//   - --windows:         the same as --platform Windows:2025; the two can't be
+//     combined. For a role that covers Linux too, name each with --platform.
+//
+// A role for Windows only gets a warning when its name lacks the "win_"
+// prefix; see [nameWarning].
 //
 // All flags are checked before an existing role is removed by --force. With
 // --publish, so is requirements.yml: a missing or unparseable file, or a role
@@ -194,11 +226,8 @@ func newCmd() *cobra.Command {
 				}
 			}
 
-			// galaxy_info.platforms in meta/main.yml: each --platform value, or
-			// Debian trixie + EL 10 when none is given.
-			values, _ := cmd.Flags().GetStringArray("platform")
-
-			platforms, err := ansible.ParsePlatforms(values)
+			// galaxy_info.platforms in meta/main.yml.
+			platforms, err := rolePlatforms(cmd)
 			if err != nil {
 				return err
 			}
@@ -239,6 +268,10 @@ func newCmd() *cobra.Command {
 			}
 
 			fmt.Println(textformat.Info(fmt.Sprintf("creating role '%s'", qualified)))
+
+			if warning := nameWarning(role, platforms); warning != "" {
+				fmt.Println(textformat.Warn(warning))
+			}
 
 			// Reaching here with an existing role means --force was given (the
 			// refusal is checked above), and every other check has passed.
@@ -333,6 +366,9 @@ func newCmd() *cobra.Command {
 	// cut "Debian:trixie,bookworm" into two invalid values.
 	cmd.Flags().StringArray("platform", nil,
 		"supported platform for meta/main.yml as NAME:VERSION[,VERSION...]; repeatable (default: Debian:trixie and EL:10)")
+	cmd.Flags().Bool("windows", false, "create a role for Windows, the same as --platform Windows:2025")
+
+	cmd.MarkFlagsMutuallyExclusive("windows", "platform")
 
 	return cmd
 }

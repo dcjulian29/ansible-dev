@@ -19,10 +19,12 @@ package role
 import (
 	"os"
 	"path/filepath"
+	"reflect"
 	"runtime"
 	"strings"
 	"testing"
 
+	"github.com/dcjulian29/ansible-dev/internal/ansible"
 	"github.com/dcjulian29/ansible-dev/internal/settings"
 	"github.com/spf13/cobra"
 )
@@ -237,6 +239,54 @@ func TestNewCmd_ExistingRoleIsRefusedBeforeAnsibleRuns(t *testing.T) {
 	err := cmd.Execute()
 	if err == nil || !strings.Contains(err.Error(), "exists. Use '--force'") {
 		t.Errorf("role new error = %v, want the existing role refused before ansible-galaxy runs", err)
+	}
+}
+
+func TestRolePlatformsAndNameWarning(t *testing.T) {
+	windows := ansible.WindowsPlatforms()
+
+	tests := []struct {
+		name, role string
+		args       []string
+		want       []ansible.Platform
+		warns      bool
+	}{
+		{"default", "nginx", nil, ansible.DefaultPlatforms(), false},
+		{"windows", "acme.win_firewall", []string{"--windows"}, windows, false},
+		{"windows without the prefix", "acme.firewall", []string{"--windows"}, windows, true},
+		// The namespace is not part of the name.
+		{"prefix on the namespace", "win_acme.firewall", []string{"--windows"}, windows, true},
+		{"windows as a platform", "firewall", []string{"--platform", "Windows:2025"}, windows, true},
+		{
+			"windows and linux", "firewall",
+			[]string{"--platform", "Windows:2025", "--platform", "EL:10"},
+			append(ansible.WindowsPlatforms(), ansible.Platform{Name: "EL", Versions: []string{"10"}}), false,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got, err := rolePlatforms(command(t, tt.args...))
+			if err != nil {
+				t.Fatalf("rolePlatforms() error = %v, want nil", err)
+			}
+
+			if !reflect.DeepEqual(got, tt.want) {
+				t.Errorf("rolePlatforms() = %v, want %v", got, tt.want)
+			}
+
+			if warning := nameWarning(tt.role, got); (warning != "") != tt.warns {
+				t.Errorf("nameWarning(%q) = %q, want a warning: %v", tt.role, warning, tt.warns)
+			}
+		})
+	}
+}
+
+func TestNewCmd_WindowsExcludesPlatform(t *testing.T) {
+	cmd := command(t, "--windows", "--platform", "EL:10")
+
+	if err := cmd.ValidateFlagGroups(); err == nil {
+		t.Error("--windows with --platform: error = nil, want them refused together")
 	}
 }
 
