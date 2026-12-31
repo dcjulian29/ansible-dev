@@ -17,6 +17,7 @@ limitations under the License.
 package role
 
 import (
+	"io"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -242,14 +243,14 @@ func TestNewCmd_ExistingRoleIsRefusedBeforeAnsibleRuns(t *testing.T) {
 	}
 }
 
-func TestRolePlatformsAndNameWarning(t *testing.T) {
+func TestRolePlatformsAndConfirmName(t *testing.T) {
 	windows := ansible.WindowsPlatforms()
 
 	tests := []struct {
 		name, role string
 		args       []string
 		want       []ansible.Platform
-		warns      bool
+		asks       bool
 	}{
 		{"default", "nginx", nil, ansible.DefaultPlatforms(), false},
 		{"windows", "acme.win_firewall", []string{"--windows"}, windows, false},
@@ -266,7 +267,11 @@ func TestRolePlatformsAndNameWarning(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			got, err := rolePlatforms(command(t, tt.args...))
+			cmd := command(t, tt.args...)
+			cmd.SetIn(strings.NewReader(""))
+			cmd.SetOut(io.Discard)
+
+			got, err := rolePlatforms(cmd)
 			if err != nil {
 				t.Fatalf("rolePlatforms() error = %v, want nil", err)
 			}
@@ -275,10 +280,61 @@ func TestRolePlatformsAndNameWarning(t *testing.T) {
 				t.Errorf("rolePlatforms() = %v, want %v", got, tt.want)
 			}
 
-			if warning := nameWarning(tt.role, got); (warning != "") != tt.warns {
-				t.Errorf("nameWarning(%q) = %q, want a warning: %v", tt.role, warning, tt.warns)
+			// Without any input the answer is no, so being asked is an error.
+			if err := confirmName(cmd, tt.role, got); (err != nil) != tt.asks {
+				t.Errorf("confirmName(%q) error = %v, want to be asked: %v", tt.role, err, tt.asks)
 			}
 		})
+	}
+}
+
+func TestConfirmName_OnlyYesCreatesTheRole(t *testing.T) {
+	for input, created := range map[string]bool{"y\n": true, "yes\n": true, "n\n": false, "\n": false} {
+		cmd := command(t, "--windows")
+		cmd.SetIn(strings.NewReader(input))
+
+		var out strings.Builder
+
+		cmd.SetOut(&out)
+
+		if err := confirmName(cmd, "acme.firewall", ansible.WindowsPlatforms()); (err == nil) != created {
+			t.Errorf("answer %q: error = %v, want created: %v", input, err, created)
+		}
+
+		if !strings.Contains(out.String(), "win_firewall") {
+			t.Errorf("prompt = %q, want it to suggest win_firewall", out.String())
+		}
+	}
+}
+
+// Declining must leave everything alone, above all with --force and an
+// existing role. PATH is empty, so ansible-galaxy cannot run first either.
+func TestNewCmd_DecliningTheNameKeepsTheExistingRole(t *testing.T) {
+	t.Chdir(t.TempDir())
+	t.Setenv("PATH", "")
+
+	if err := os.WriteFile("ansible.cfg", []byte("[defaults]\nroles_path = ./roles\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	folder := filepath.Join("roles", "acme.firewall")
+
+	if err := os.MkdirAll(folder, 0o750); err != nil {
+		t.Fatal(err)
+	}
+
+	cmd := newCmd()
+	cmd.SetArgs([]string{"acme.firewall", "--windows", "--force"})
+	cmd.SetIn(strings.NewReader("n\n"))
+	cmd.SetOut(io.Discard)
+
+	err := cmd.Execute()
+	if err == nil || !strings.Contains(err.Error(), "was not created") {
+		t.Errorf("role new error = %v, want the role not created", err)
+	}
+
+	if _, err := os.Stat(folder); err != nil {
+		t.Errorf("the existing role was removed after a no: %v", err)
 	}
 }
 

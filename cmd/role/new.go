@@ -25,6 +25,7 @@ import (
 	"github.com/dcjulian29/ansible-dev/internal/cmdargs"
 	"github.com/dcjulian29/ansible-dev/internal/settings"
 	"github.com/dcjulian29/go-toolbox/filesystem"
+	"github.com/dcjulian29/go-toolbox/prompt"
 	"github.com/dcjulian29/go-toolbox/textformat"
 	"github.com/spf13/cobra"
 )
@@ -76,17 +77,26 @@ func rolePlatforms(cmd *cobra.Command) ([]ansible.Platform, error) {
 	return ansible.ParsePlatforms(values)
 }
 
-// nameWarning returns a warning when a Windows-only role's name lacks the
-// "win_" prefix, or "" when there is nothing to warn about. The prefix is only
-// a convention, so the role is still created.
-func nameWarning(role string, platforms []ansible.Platform) string {
+// confirmName asks before creating a Windows-only role whose name lacks the
+// "win_" prefix, and returns an error unless the answer is yes. The prefix is
+// only a convention, but renaming a role later is work, above all once it is
+// published. Enter, or no input at all, means no.
+func confirmName(cmd *cobra.Command, role string, platforms []ansible.Platform) error {
 	name := ansible.BaseRoleName(role)
 
 	if !ansible.WindowsOnly(platforms) || strings.HasPrefix(name, "win_") {
-		return ""
+		return nil
 	}
 
-	return fmt.Sprintf("Windows role names start with 'win_' by convention, such as 'win_%s'", name)
+	question := textformat.Warn(fmt.Sprintf(
+		"Windows role names start with 'win_' by convention, such as 'win_%s'.", name)) +
+		fmt.Sprintf("\nCreate '%s' anyway?", name)
+
+	if !prompt.Confirm(cmd.InOrStdin(), cmd.OutOrStdout(), question, false) {
+		return fmt.Errorf("role '%s' was not created", name)
+	}
+
+	return nil
 }
 
 // newCmd creates the Cobra command for "ansible-dev role new", which
@@ -151,8 +161,8 @@ func nameWarning(role string, platforms []ansible.Platform) string {
 //   - --windows:         the same as --platform Windows:2025; the two can't be
 //     combined. For a role that covers Linux too, name each with --platform.
 //
-// A role for Windows only gets a warning when its name lacks the "win_"
-// prefix; see [nameWarning].
+// A role for Windows only whose name lacks the "win_" prefix is created only
+// after a yes to a prompt; see [confirmName].
 //
 // All flags are checked before an existing role is removed by --force. With
 // --publish, so is requirements.yml: a missing or unparseable file, or a role
@@ -209,6 +219,16 @@ func newCmd() *cobra.Command {
 			// Every flag is checked here, before --force can remove an existing
 			// role, so a bad value never costs the role it was meant to replace.
 
+			// galaxy_info.platforms in meta/main.yml.
+			platforms, err := rolePlatforms(cmd)
+			if err != nil {
+				return err
+			}
+
+			if err := confirmName(cmd, role, platforms); err != nil {
+				return err
+			}
+
 			// min_ansible_version in meta/main.yml: --version when given,
 			// otherwise the installed version, since that is what the role is
 			// developed and tested on. An Ansible that cannot report its
@@ -224,12 +244,6 @@ func newCmd() *cobra.Command {
 				if err != nil {
 					return err
 				}
-			}
-
-			// galaxy_info.platforms in meta/main.yml.
-			platforms, err := rolePlatforms(cmd)
-			if err != nil {
-				return err
 			}
 
 			// With --publish, the requirements.yml entry is added now, in
@@ -268,10 +282,6 @@ func newCmd() *cobra.Command {
 			}
 
 			fmt.Println(textformat.Info(fmt.Sprintf("creating role '%s'", qualified)))
-
-			if warning := nameWarning(role, platforms); warning != "" {
-				fmt.Println(textformat.Warn(warning))
-			}
 
 			// Reaching here with an existing role means --force was given (the
 			// refusal is checked above), and every other check has passed.
