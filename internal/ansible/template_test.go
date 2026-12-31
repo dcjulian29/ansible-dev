@@ -234,6 +234,21 @@ func TestApplyRoleTemplate_FillsNamespaceNameAndDescription(t *testing.T) {
 	}
 }
 
+// ansible-lint's meta-no-tags rejects a tag with anything but lowercase
+// letters and digits, so a name with an underscore used to fail it.
+func TestRenderRoleTags(t *testing.T) {
+	for name, want := range map[string]string{
+		"nginx":          "    - nginx",
+		"docker_compose": "    - docker\n    - compose",
+		"k8s_base":       "    - k8s\n    - base",
+		"win_firewall":   "    - windows\n    - firewall",
+	} {
+		if got := renderRoleTags(name); got != want {
+			t.Errorf("renderRoleTags(%q) = %q, want %q", name, got, want)
+		}
+	}
+}
+
 // The platforms block is spliced into meta/main.yml as text, so parse the
 // result: a wrong indent would still read as plausible YAML but put the list
 // somewhere other than galaxy_info.platforms. Versions must arrive as strings.

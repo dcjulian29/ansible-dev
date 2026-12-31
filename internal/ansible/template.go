@@ -21,6 +21,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"strings"
 
 	"github.com/dcjulian29/ansible-dev/internal/templates"
 	"github.com/dcjulian29/go-toolbox/filesystem"
@@ -66,6 +67,22 @@ func ApplyTemplate(src fs.FS, dest string, replacements map[string]string) error
 	})
 }
 
+// renderRoleTags writes a role's name as entries of the galaxy_tags list in
+// meta/main.yml, without a trailing newline. Galaxy tags may hold only
+// lowercase letters and digits, so "docker_compose" becomes two tags. A
+// "win_" prefix becomes "windows", the word people search for.
+func renderRoleTags(name string) string {
+	words := strings.FieldsFunc(strings.ToLower(name), func(r rune) bool {
+		return (r < 'a' || r > 'z') && (r < '0' || r > '9')
+	})
+
+	if len(words) > 1 && words[0] == "win" {
+		words[0] = "windows"
+	}
+
+	return "    - " + strings.Join(words, "\n    - ")
+}
+
 // ApplyRoleTemplate overlays the embedded role scaffolding (LICENSE, README,
 // lint configuration, GitHub workflows, meta/main.yml, ...) onto an existing
 // role directory, substituting the role's bare name for !!ROLE_NAME!!, the
@@ -91,6 +108,7 @@ func ApplyRoleTemplate(dir, namespace, role, description, ansibleVersion string,
 	return ApplyTemplate(src, dir, map[string]string{
 		"!!ROLE_NAMESPACE!!":  namespace,
 		"!!ROLE_NAME!!":       BaseRoleName(role),
+		"!!ROLE_TAGS!!":       renderRoleTags(BaseRoleName(role)),
 		"!!ROLE_DESC!!":       description,
 		"!!ANSIBLE_VERSION!!": ansibleVersion,
 		"!!ROLE_PLATFORMS!!":  renderPlatforms(platforms),
